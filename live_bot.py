@@ -56,7 +56,7 @@ if str(_ROOT) not in sys.path:
 # ─── IMPORTS ──────────────────────────────────────────────────────────────────
 from bybit_connector import (
     update_all_caches, update_cache, get_cache_paths, get_latest_closed_15m_bar_time,
-    is_session_open, CACHE_FILE_MAP,
+    is_session_open, is_market_hours, CACHE_FILE_MAP,
 )
 
 # Engine pipeline
