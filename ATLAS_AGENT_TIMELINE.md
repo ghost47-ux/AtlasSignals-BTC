@@ -133,3 +133,22 @@ Targets: 60% coverage/day, 70% WR. Not yet met. Do not claim otherwise.
   before the engine's own filters; the gap is legs that never print a
   rejection bar and legs the chain already traded. The 3-day sample is
   small — 70% WR is shown on 6 trades, not proven.
+
+**Conv6 — BTC price-scale tolerances (Dec 12)**
+- The engine was written on XAU/USD, so a few comparisons were fixed dollars.
+  On a 47k BTC price they change meaning. Now ATR fractions in `config.py`
+  (`PRICE_EPS_ATR`, `MARKET_BAND_ATR`, `PHANTOM_LIMIT_OFFSET_ATR`,
+  `PHANTOM_LIMIT_MIN_ATR`, `AV_DEDUP_ATR`).
+- `PHANTOM_LIMIT` was pure R (`adverse >= 2.0 * risk`). On BTC the stop is often
+  0.4 ATR, so 2R is 0.8 ATR: bar 23:30 Dec 12 killed a LONG quote 1.04 ATR
+  away (ep 47405 vs live 47564). It now needs the quote to be BOTH >= 2R and
+  >= 3.0 ATR away. 3.0 ATR is measured (961 BTC bars): fill odds inside 16
+  bars = 1 ATR 65.9%, 2 ATR 41.6%, 3 ATR 27.4%, 4 ATR 17.7%, 5 ATR 10.6%.
+  A $1000 quote on that tape is ~3.1 ATR, so the owner's instinct matches the
+  data.
+- Also converted: `entry_style` LIMIT/MARKET print (0.02), `shock_reclaim`
+  print (0.01), `av_sweep` level and fired-entry dedup (0.5), the A/V campaign
+  key (`round(entry, 1)`), and the market band in `opportunity.py`.
+- **Measured, same 3 days (Dec 8-10, in-sample):** before 6 signals / 80.0% /
+  +1493.54 -> after 8 signals / 85.7% / +1962.06 (7 filled, 1 missed
+  TP_CONSUMED, PF 3.39, MaxDD 822.01). In-sample only; no holdout run yet.

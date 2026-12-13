@@ -334,6 +334,12 @@ def convergence_entry(trade: Optional[dict], df: pd.DataFrame, i: int) -> Option
             return trade
         cand = float(np.median([p for p, _ in best[1]]))
         favour = 1.0 if d == "SHORT" else -1.0   # "deeper into the zone"
+        # ATR-scaled print tolerance (was a fixed 0.02 gold print)
+        try:
+            from .config import PRICE_EPS_ATR as _EPS_ATR
+        except Exception:
+            _EPS_ATR = 0.02
+        _eps = _EPS_ATR * a if a > 0 else 0.02
         if (cand - e) * favour < 0.05 * a:       # not meaningfully better
             return trade
         if abs(cand - e) > CONV_MAX_SHIFT_ATR * a:
@@ -347,7 +353,7 @@ def convergence_entry(trade: Optional[dict], df: pd.DataFrame, i: int) -> Option
             return trade
         out = dict(trade)
         out["entry_price"] = round(cand, 2)
-        if abs(cand - close) > 0.02:
+        if abs(cand - close) > _eps:
             out["execution_type"] = "LIMIT"
             out["exec_kind"] = "LIMIT"
         out["structural_rr"] = round(rr, 3)
@@ -444,18 +450,24 @@ def better_entry(trade: Optional[dict], df: pd.DataFrame, i: int) -> Optional[di
             return trade
         cand = (tp + RR_MIN * sl) / (1.0 + RR_MIN)
         close = float(df["close"].iloc[i])
+        # ATR-scaled print tolerance (was a fixed 0.02 gold print)
+        try:
+            from .config import PRICE_EPS_ATR as _EPS_ATR
+        except Exception:
+            _EPS_ATR = 0.02
+        _eps = _EPS_ATR * a if a > 0 else 0.02
         if d == "LONG":
             if cand > e or cand <= sl:        # must be a better price, above the stop
                 return trade
-            if cand >= close - 0.02:          # must remain a resting retest order
-                cand = close - 0.02
+            if cand >= close - _eps:          # must remain a resting retest order
+                cand = close - _eps
             if abs(cand - close) > BETTER_REACH_ATR * a:
                 return trade                 # not reachable: leave the order alone
         else:
             if cand < e or cand >= sl:
                 return trade
-            if cand <= close + 0.02:
-                cand = close + 0.02
+            if cand <= close + _eps:
+                cand = close + _eps
             if abs(cand - close) > BETTER_REACH_ATR * a:
                 return trade
         new_risk = abs(cand - sl)
@@ -463,7 +475,7 @@ def better_entry(trade: Optional[dict], df: pd.DataFrame, i: int) -> Optional[di
             return trade
         out = dict(trade)
         out["entry_price"] = round(cand, 2)
-        if abs(cand - close) > 0.02:
+        if abs(cand - close) > _eps:
             out["execution_type"] = "LIMIT"
             out["exec_kind"] = "LIMIT"
         out["structural_rr"] = round(abs(tp - cand) / new_risk, 3)

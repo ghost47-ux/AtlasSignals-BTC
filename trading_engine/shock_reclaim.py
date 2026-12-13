@@ -166,7 +166,13 @@ def gate(trade: dict, df: pd.DataFrame, i: int, memory=None) -> dict | None:
         if reward + 0.01 < risk:
             return None
         close = float(df["close"].iloc[int(i)])
-        if abs(close - entry) > 0.01:
+        # ATR-scaled print tolerance (was a fixed 0.01 gold print: on BTC that
+        # demanded entry equal to close to the cent, so the path never fired)
+        try:
+            from .config import PRICE_EPS_ATR as _EPS_ATR
+        except Exception:
+            _EPS_ATR = 0.02
+        if abs(close - entry) > _EPS_ATR * atr:
             return None
         if memory is not None:
             try:

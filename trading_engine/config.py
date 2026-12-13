@@ -429,6 +429,30 @@ DECISION = dict(
 # ATR; BTC/USD at 47k-51k reads 1000-point handles (about 4 ATR here).
 ROUND_NUMBER_INCREMENT = 1000.0
 
+# ─── PRICE-SCALE TOLERANCES (BTC, Dec 12 2026) ──────────────────────────────
+# The engine was written on XAU/USD (4k tape, 15M ATR ~4-7 pts), so several
+# comparisons were written as fixed dollars: a $5 "at the tape" band, a 0.02
+# print, a 0.5 dedup radius. On a 47k BTC price $5 is 0.03 ATR, so every quote
+# reads as "at the close", and a 0.5-point dedup can never merge two levels.
+# Every tolerance below is an ATR fraction, so it follows the instrument and
+# the volatility instead of one tape's units.
+#
+# PHANTOM_LIMIT_MIN_ATR is measured, not guessed. On the Dec 1-11 BTC 15M tape
+# (961 bars, median ATR 319.7), the chance that a resting pullback limit of
+# X ATR from the close fills inside 16 bars is:
+#   1.0 ATR 65.9% | 2.0 ATR 41.6% | 3.0 ATR 27.4% | 4.0 ATR 17.7% |
+#   5.0 ATR 10.6% | 6.5 ATR 5.1%
+# A $1000 quote on the same tape is about 3.1 ATR. So "too far to call a real
+# retest" starts at 3 ATR: beyond that the order mostly never fills, which is
+# the phantom the guard exists to catch. Below it (the old 2R rule gave ~1.0
+# ATR here) the guard was killing live pullback entries.
+PRICE_EPS_ATR            = 0.02   # "same price" print (MARKET vs LIMIT/STOP)
+MARKET_BAND_ATR          = 0.10   # quote counts as "at the tape" within this
+PHANTOM_LIMIT_OFFSET_ATR = 0.05   # min offset from the close to be a resting LIMIT
+PHANTOM_LIMIT_MIN_R      = 2.0    # too far = at least this many R adverse ...
+PHANTOM_LIMIT_MIN_ATR    = 3.0    # ... and never before this many ATR (BTC scale)
+AV_DEDUP_ATR             = 0.35   # A/V level + campaign dedup radius
+
 # ─── A/V VARIANT PATIENCE (build-prompt SHARP vs GRINDING, Sep 25) ──────────
 # Two speeds, same logic: SHARP (fast climax + visible sweep) keeps the
 # established single-bar trigger path; GRINDING (slow compression-into-

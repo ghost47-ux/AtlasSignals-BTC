@@ -23,7 +23,10 @@ import pandas as pd
 from collections import Counter
 from typing import Optional
 
-from .config import OPPORTUNITY as CFG, SCORING as SCFG, DECISION as DCFG
+from .config import (OPPORTUNITY as CFG, SCORING as SCFG, DECISION as DCFG,
+                     PRICE_EPS_ATR, MARKET_BAND_ATR,
+                     PHANTOM_LIMIT_OFFSET_ATR, PHANTOM_LIMIT_MIN_R,
+                     PHANTOM_LIMIT_MIN_ATR, AV_DEDUP_ATR)
 from .utils import _col_arr
 
 
@@ -5624,12 +5627,15 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
         except Exception:
             pass
         _close_i = float(_sg(df, "close", i)) if 0 <= i < len(df) else np.nan
+        # ATR-scaled band (was a fixed $5 gold band; 5 BTC points is 0.03 ATR)
+        _mb = MARKET_BAND_ATR * float(atr) if atr and atr > 0 else 5.0
+        _eps = PRICE_EPS_ATR * float(atr) if atr and atr > 0 else 0.01
         if np.isfinite(_close_i):
             _in_market_band = (
                 not _resting_order  # a deliberate LIMIT/STOP is not a MARKET
-                and ((direction == "LONG" and (_close_i - 5.0) <= ep <= _close_i) or
-                     (direction == "SHORT" and _close_i <= ep <= (_close_i + 5.0))))
-            if (_in_market_band and abs(ep - _close_i) > 0.01
+                and ((direction == "LONG" and (_close_i - _mb) <= ep <= _close_i) or
+                     (direction == "SHORT" and _close_i <= ep <= (_close_i + _mb))))
+            if (_in_market_band and abs(ep - _close_i) > _eps
                     and not _is_break_retest):
                 _sl_d = ep - sl
                 _tp_d = tp - ep
@@ -5724,8 +5730,8 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
             _ra_in_band = (
                 not _resting_order
                 and not bool(trade.get("geometry_locked"))
-                and ((direction == "LONG" and (_close_i - 5.0) <= ep <= _close_i + 0.01) or
-                     (direction == "SHORT" and (_close_i - 0.01) <= ep <= _close_i + 5.0)))
+                and ((direction == "LONG" and (_close_i - _mb) <= ep <= _close_i + _eps) or
+                     (direction == "SHORT" and (_close_i - _eps) <= ep <= _close_i + _mb)))
             if (_ra_in_band and np.isfinite(_close_i) and i >= 3 and atr > 0
                     and not _is_break_retest and not _m5_sweep_trigger):
                 # AUDIT FIX (Sep 21, L2 forensics): a MARKET signal whose
@@ -6418,9 +6424,15 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                             except Exception:
                                 pass
                         trade["honesty_note"] = "FRESH_EXTREME_RESCUE"
+            # BTC scale: a $5 offset is 0.03 ATR here, so the floor is an ATR
+            # fraction. A quote closer than that to the close is not a resting
+            # limit at all -- it is the tape, and the order-type block below
+            # will call it MARKET.
+            _ph_off = (PHANTOM_LIMIT_OFFSET_ATR * float(atr)
+                       if atr and atr > 0 else 5.0)
             _ph_is_limit = (
-                (direction == "LONG" and ep < _ph_close - 5.0) or
-                (direction == "SHORT" and ep > _ph_close + 5.0))
+                (direction == "LONG" and ep < _ph_close - _ph_off) or
+                (direction == "SHORT" and ep > _ph_close + _ph_off))
             if _ph_is_limit and np.isfinite(_ph_close):
                 _ph_risk = abs(ep - sl) or 1.0
                 _ph_adverse = ((ep - _ph_close) if direction == "SHORT"
@@ -6439,7 +6451,15 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                 # the order to the shelf the tape just respected, with the
                 # stop carried by the SAME delta (rigid pair) and the
                 # reward preserved.
-                if not _ph_tp_gone and _ph_adverse >= 2.0 * _ph_risk:
+                # TOO FAR (Dec 12 BTC rewrite): the old rule was pure R
+                # (2.0 * risk). On BTC the stop is often 0.4 ATR, so 2R is
+                # 0.8 ATR and the guard killed a quote 1.04 ATR away (bar 23:30
+                # ep 47405 vs live 47564). Measured fill odds (config.py):
+                # 1 ATR 65.9%, 2 ATR 41.6%, 3 ATR 27.4%. So the quote is too
+                # far only when it is BOTH >= 2R and >= 3 ATR away.
+                _ph_far = max(PHANTOM_LIMIT_MIN_R * _ph_risk,
+                              PHANTOM_LIMIT_MIN_ATR * float(atr or 0.0))
+                if not _ph_tp_gone and _ph_adverse >= _ph_far:
                     try:
                         # The shelf the tape JUST tested: the reaction
                         # extreme of the last 2 completed bars (the flush
@@ -6472,9 +6492,9 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                                                else (_ph_close - ep))
                                 _ph_is_limit = (
                                     (direction == "LONG"
-                                     and ep < _ph_close - 5.0) or
+                                     and ep < _ph_close - _ph_off) or
                                     (direction == "SHORT"
-                                     and ep > _ph_close + 5.0))
+                                     and ep > _ph_close + _ph_off))
                                 if memory is not None:
                                     try:
                                         memory.log_defect(
@@ -6490,7 +6510,7 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                                         pass
                     except Exception:
                         pass
-                if _ph_tp_gone or _ph_adverse >= 2.0 * _ph_risk:
+                if _ph_tp_gone or _ph_adverse >= _ph_far:
                     if memory is not None:
                         try:
                             memory.log_defect(
@@ -7705,7 +7725,10 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                     and not bool(trade.get("p1_staged", False))):
                 _epf = float(ep)
                 _dpx = _epf - float(_close_for_order)
-                if abs(_dpx) <= 0.02:
+                # ATR-scaled print tolerance (was a fixed 0.02 gold print)
+                _ep_eps = (PRICE_EPS_ATR * float(_atr_i)
+                           if _atr_i and _atr_i > 0 else 0.02)
+                if abs(_dpx) <= _ep_eps:
                     _want = "MARKET"
                 elif direction == "LONG":
                     _want = "LIMIT" if _dpx < 0 else "STOP"
@@ -11469,7 +11492,10 @@ def _select_daily_trade_core(
             # the extension rewards trades that already passed it.
 
             # Campaign dedup: don't re-fire same A/V entry
-            _av_camp_key = (_av_dir, round(_av_entry, 1))
+            # ATR-bucketed key (was round(entry, 1): a 0.1 dollar bucket on a
+            # 47k price can never match a re-fire)
+            _av_bucket = max(AV_DEDUP_ATR * float(_atr_val or 0.0), 1e-9)
+            _av_camp_key = (_av_dir, round(_av_entry / _av_bucket))
             _av_is_dup = False
             if _memory is not None:
                 _av_is_dup = _memory.is_campaign_fired(

@@ -153,6 +153,14 @@ def _find_av_levels(registry, bar: int, atr: float = 1.0) -> List[Tuple[str, flo
     """
     if registry is None:
         return []
+
+    # ATR-scaled dedup radius (was a fixed $0.5 gold unit; on a 47k BTC price
+    # 0.5 can never merge two levels). See config.AV_DEDUP_ATR.
+    try:
+        from .config import AV_DEDUP_ATR as _DEDUP_ATR
+    except Exception:
+        _DEDUP_ATR = 0.35
+    _dedup = (_DEDUP_ATR * float(atr)) if (atr and float(atr) > 0) else 0.5
     
     raw = []
     for lid, level in registry.levels.items():
@@ -173,7 +181,7 @@ def _find_av_levels(registry, bar: int, atr: float = 1.0) -> List[Tuple[str, flo
     results = []
     seen_prices = []
     for lid, price, zt, lt, q in raw:
-        is_dup = any(abs(price - sp) < 0.5 for sp in seen_prices)
+        is_dup = any(abs(price - sp) < _dedup for sp in seen_prices)
         if not is_dup:
             results.append((lid, price, zt, lt))
             seen_prices.append(price)
@@ -1289,10 +1297,15 @@ def _detect_flat_period_av(df: pd.DataFrame, bar: int, atr: float,
     
     # Filter recently fired entries
     result = []
+    try:
+        from .config import AV_DEDUP_ATR as _DEDUP_ATR
+    except Exception:
+        _DEDUP_ATR = 0.35
+    _fired_tol = (_DEDUP_ATR * float(atr)) if (atr and float(atr) > 0) else 0.5
     for d, c in seen.items():
-        key = (d, round(c["entry_price"], 1))
+        key = (d, round(c["entry_price"] / max(_fired_tol, 1e-9)))
         is_fired = any(
-            k[0] == d and abs(k[1] - c["entry_price"]) < 0.5 and bar - k[2] < 4
+            k[0] == d and abs(k[1] - c["entry_price"]) < _fired_tol and bar - k[2] < 4
             for k in _av_fired_entries
         )
         if not is_fired:
