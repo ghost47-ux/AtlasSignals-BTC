@@ -152,3 +152,18 @@ Targets: 60% coverage/day, 70% WR. Not yet met. Do not claim otherwise.
 - **Measured, same 3 days (Dec 8-10, in-sample):** before 6 signals / 80.0% /
   +1493.54 -> after 8 signals / 85.7% / +1962.06 (7 filled, 1 missed
   TP_CONSUMED, PF 3.39, MaxDD 822.01). In-sample only; no holdout run yet.
+
+**Conv7 — first-obstacle cap and 2R reach (Dec 13)**
+- Two live ticks after Conv6 kept every long flat for one reason: the target
+  sat through 47743.37, so `TRADER READ` capped it at the level, that paid
+  0.91R-1.23R, and the trade stood down.
+- New rule (owner directive): a trade with 1.2R or more of room to the first
+  level is a good trade and no longer stands down. A trade whose target sits
+  through that level keeps a 2R objective instead of the capped one when the
+  level is >= 1.0R away, the 2R price sits <= 2 ATR past the level, quality
+  >= 0.55, the tape is not fading, and the read agrees (H4 side, sweep or
+  close trigger). Otherwise the target stays capped at the level.
+- Below 1.2R of room the level is the whole move: the trade still stands down,
+  which is the real reason.
+- `config.py`: `THROUGH_OBSTACLE_MIN_R`, `THROUGH_OBSTACLE_EXTRA_ATR`,
+  `THROUGH_OBSTACLE_MIN_QUALITY`, `ROOM_STANDDOWN_R`.

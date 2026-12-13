@@ -26,7 +26,9 @@ from typing import Optional
 from .config import (OPPORTUNITY as CFG, SCORING as SCFG, DECISION as DCFG,
                      PRICE_EPS_ATR, MARKET_BAND_ATR,
                      PHANTOM_LIMIT_OFFSET_ATR, PHANTOM_LIMIT_MIN_R,
-                     PHANTOM_LIMIT_MIN_ATR, AV_DEDUP_ATR)
+                     PHANTOM_LIMIT_MIN_ATR, AV_DEDUP_ATR,
+                     THROUGH_OBSTACLE_MIN_R, THROUGH_OBSTACLE_EXTRA_ATR,
+                     THROUGH_OBSTACLE_MIN_QUALITY, ROOM_STANDDOWN_R)
 from .utils import _col_arr
 
 
@@ -7287,14 +7289,13 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                     except Exception:
                         pass
                 return None
-            # A rotation fade whose target sits THROUGH a nearer level with
-            # less than 1R of room is not a fade, it is a bet on breaking the
-            # level it is fading.  Sep 22 15:30 sold the session low at 4328.24
-            # with the first support 4321.23 only 0.33R away; price reached
-            # 4322.83, reversed, and stopped the trade for -21.37.  The read
-            # already measured this (`no_room`); the execution layer ignored
-            # it.  Stand down instead of paying for a target behind support.
-            if (_read.get("no_room")
+            # ROOM FLOOR (Dec 13, owner rule): a level inside the target is
+            # not a reason to stand down. The cap below takes the target to
+            # the level and the cap-RR re-anchor moves the entry so the capped
+            # room still pays 1.2R. ROOM_STANDDOWN_R = 0.0 disables this floor;
+            # a positive value restores it at that many R.
+            _room_now = float(_read.get("room_r", 0.0) or 0.0)
+            if (_room_now < ROOM_STANDDOWN_R
                     and str(_read.get("scenario", "")) == "RANGE_ROTATION"
                     and not _obstacle_recently_violated(
                         df, i, _read.get("first_obstacle"), direction, atr)):
@@ -7302,15 +7303,15 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                     try:
                         memory.log_defect(
                             "TRADER READ stood down %s %s: %s target is only "
-                            "%.2fR before %s" % (
+                            "%.2fR before %s (floor %.1fR)" % (
                                 trade.get("setup_path", "?"), direction,
-                                _read.get("scenario"),
-                                float(_read.get("room_r", 0.0)),
-                                _read.get("first_obstacle")), {"bar": i})
+                                _read.get("scenario", ""),
+                                _room_now, _read.get("first_obstacle"),
+                                ROOM_STANDDOWN_R), {"bar": i})
                     except Exception:
                         pass
                 return None
-            if (_read.get("no_room")
+            if (_room_now < ROOM_STANDDOWN_R
                     and str(_read.get("scenario", "")) == "RANGE_ROTATION"
                     and _obstacle_recently_violated(
                         df, i, _read.get("first_obstacle"), direction, atr)
@@ -7318,7 +7319,7 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                 try:
                     memory.log_defect(
                         "TRADER READ kept %s %s: obstacle %s was consumed "
-                        "by the tape inside 2 bars — no_room stand-down waived"
+                        "by the tape inside 2 bars — room floor waived"
                         % (trade.get("setup_path", "?"), direction,
                            _read.get("first_obstacle")), {"bar": i})
                 except Exception:
@@ -7354,7 +7355,48 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                         except Exception:
                             pass
                     return None
-                if _beyond and _obstacle_r >= 1.2:
+                # First-obstacle cap: keep a 2R objective when the level is
+                # still far enough to be a hurdle and not the trade, and the
+                # tape is not fading into it. On BTC this is the only way a
+                # long with 1.2R of room ever reaches 2R (Dec 8 10:45: a 4.86R
+                # target was cut to 1.22R and the trade stood down).
+                _sgn = 1.0 if direction == "LONG" else -1.0
+                _tp_2r = float(ep) + _sgn * 2.0 * float(risk)
+                _extra_atr = (abs(_tp_2r - float(_obstacle)) / atr
+                              if (np.isfinite(atr) and atr > 0) else 99.0)
+                _through_ok = bool(
+                    not _fading
+                    and _obstacle_r >= THROUGH_OBSTACLE_MIN_R
+                    and _extra_atr <= THROUGH_OBSTACLE_EXTRA_ATR
+                    and float(_read.get("quality", 0.0) or 0.0)
+                        >= THROUGH_OBSTACLE_MIN_QUALITY
+                    and (str(_read.get("h4_direction", "")) == direction
+                         or bool(_read.get("sweep_for"))
+                         or bool(_read.get("trigger_align"))))
+                if _beyond and _through_ok:
+                    if abs(float(tp) - float(ep)) > 2.0 * float(risk):
+                        tp = _tp_2r
+                    trade["take_profit"] = round(float(tp), 2)
+                    if trade.get("tp_fill_wait") is not None:
+                        try:
+                            trade["tp_fill_wait"] = round(float(tp), 2)
+                        except Exception:
+                            pass
+                    trade["honesty_note"] = (
+                        (trade.get("honesty_note", "")
+                         + " THROUGH_OBSTACLE").strip())
+                    reward = abs(tp - ep)
+                    if memory is not None:
+                        try:
+                            memory.log_defect(
+                                f"TRADER READ kept {trade.get('setup_path', '?')} "
+                                f"{direction} 2R target {tp:.2f} through level "
+                                f"{_obstacle:.2f} (room {_obstacle_r:.2f}R, "
+                                f"{_extra_atr:.2f} ATR from level to 2R)",
+                                {"bar": i})
+                        except Exception:
+                            pass
+                elif _beyond and _obstacle_r >= ROOM_STANDDOWN_R:
                     tp = float(_obstacle)
                     trade["take_profit"] = round(tp, 2)
                     if trade.get("tp_fill_wait") is not None:
@@ -7418,16 +7460,6 @@ def _final_rr_gate(trade: Optional[dict], df: pd.DataFrame, memory=None) -> Opti
                                         {"bar": i})
                                 except Exception:
                                     pass
-                elif _beyond and _obstacle_r < 1.0:
-                    if memory is not None:
-                        try:
-                            memory.log_defect(
-                                f"TRADER READ thin room: {trade.get('setup_path', '?')} "
-                                f"{direction} target {tp:.2f} sits only "
-                                f"{_obstacle_r:.2f}R before {_obstacle:.2f}",
-                                {"bar": i})
-                        except Exception:
-                            pass
             rr = abs(tp - ep) / risk if risk > 1e-9 else 0.0
             trade["structural_rr"] = round(rr, 3)
         # geometry sanity: SL and TP must sit on OPPOSITE sides of entry

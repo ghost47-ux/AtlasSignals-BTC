@@ -453,6 +453,26 @@ PHANTOM_LIMIT_MIN_R      = 2.0    # too far = at least this many R adverse ...
 PHANTOM_LIMIT_MIN_ATR    = 3.0    # ... and never before this many ATR (BTC scale)
 AV_DEDUP_ATR             = 0.35   # A/V level + campaign dedup radius
 
+# ─── FIRST-OBSTACLE CAP (Dec 13, BTC longs) ─────────────────────────────────
+# A target past the first opposing level was capped at that level, and when
+# the capped room paid < 1.2R the trade stood down. On BTC that stopped every
+# long into 47743.37: the level sat 0.91R-1.23R from entry, so the trade never
+# got a 2R objective. A trade that is not fading and is with the read may keep
+# its own target through a level that is still >= 1.0R away, as long as the
+# target sits <= 2 ATR past that level. Nearer than 1.0R the level IS the
+# trade, and the cap stays.
+THROUGH_OBSTACLE_MIN_R       = 1.0   # room to the level must be at least this
+THROUGH_OBSTACLE_EXTRA_ATR   = 2.0   # allowed distance past the level
+THROUGH_OBSTACLE_MIN_QUALITY = 0.55  # read quality floor for the exemption
+# A trade whose target sits through the first level keeps its trade only when
+# that room pays this much. Below it the level is the whole move: stand down
+# (owner rule, Dec 13: 1.2R or more is a good trade, below it is not).
+# 0.0 = no room stand-down. Owner rule (Dec 13): a level inside the target
+# is not a reason to stay flat while the capped room can still pay 1.2R; the
+# cap-RR re-anchor moves the entry so it does, and the final 1.2R gate is the
+# only floor. The thin-room-into-unconsumed veto (fading tape) still stands.
+ROOM_STANDDOWN_R             = 0.0
+
 # ─── A/V VARIANT PATIENCE (build-prompt SHARP vs GRINDING, Sep 25) ──────────
 # Two speeds, same logic: SHARP (fast climax + visible sweep) keeps the
 # established single-bar trigger path; GRINDING (slow compression-into-
