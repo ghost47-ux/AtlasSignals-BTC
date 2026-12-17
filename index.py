@@ -67,6 +67,21 @@ def analyze(x_cron_secret: str = Header(default="")):
 
         signal = snapshot.get("current_signal")
         if signal:
+            bar_time = signal.get("bar_time")
+            result["signal"] = {
+                "direction": signal.get("direction"),
+                "order_type": signal.get("order_type", signal.get("execution_type")),
+                "entry_type": signal.get("entry_type"),
+                "confidence": signal.get("confidence"),
+                "setup": signal.get("setup_path", signal.get("setup_scenario")),
+                "tf": signal.get("tf"),
+                "entry": signal.get("entry_price"),
+                "stop_loss": signal.get("stop_loss"),
+                "take_profit": signal.get("take_profit"),
+                "rr": signal.get("rr"),
+                "bar_time": str(bar_time) if bar_time is not None else None,
+                "reasoning": signal.get("reasoning"),
+            }
             try:
                 from signal_relay import relay_signal
                 relay_result = relay_signal(dict(signal))
@@ -78,6 +93,7 @@ def analyze(x_cron_secret: str = Header(default="")):
                 logging.getLogger("atlas_tick").exception("Relay failed")
                 result["relay"] = {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
         else:
+            result["signal"] = None
             result["relay"] = {"ok": True, "detail": "no signal this bar"}
         result["ok"] = True
     except Exception as exc:
