@@ -7,7 +7,7 @@ the rejection half) and the higher-timeframe bias allows the direction.
 """
 
 from perception.m1_adapter import atr_at
-from strategies.common import candidate, geometry_ok, set_rejection, trend_allows, range_ok
+from strategies.common import candidate, geometry_ok, set_rejection, trend_allows, structure_allows, range_ok
 from levelkit.helpers import nearest_above_price, nearest_below_price
 
 
@@ -45,7 +45,9 @@ def evaluate(ctx):
             continue
         if lv["created_idx"] != i:
             continue
-        if not trend_allows(bias, "SELL"):
+        if bias == 0 or not trend_allows(bias, "SELL"):
+            continue
+        if not structure_allows(ctx.get("structure_bias", 0), "SELL"):
             continue
         if not _rejection_ok(rows[i], "SELL"):
             continue
@@ -72,7 +74,9 @@ def evaluate(ctx):
             "Fresh A resistance created by bullish-to-bearish transition with rejection.",
             structure_price=level_price,
             htf_bias=bias,
+                    structure_bias=ctx.get("structure_bias", 0),
             momentum=ctx.get("momentum", False),
+            htf_poi=ctx.get("htf_poi", False),
         )
         if not geometry_ok(c):
             results.append(c)
@@ -87,7 +91,9 @@ def evaluate(ctx):
             continue
         if lv["created_idx"] != i:
             continue
-        if not trend_allows(bias, "BUY"):
+        if bias == 0 or not trend_allows(bias, "BUY"):
+            continue
+        if not structure_allows(ctx.get("structure_bias", 0), "BUY"):
             continue
         if not _rejection_ok(rows[i], "BUY"):
             continue
@@ -114,7 +120,9 @@ def evaluate(ctx):
             "Fresh V support created by bearish-to-bullish transition with rejection.",
             structure_price=level_price,
             htf_bias=bias,
+                    structure_bias=ctx.get("structure_bias", 0),
             momentum=ctx.get("momentum", False),
+            htf_poi=ctx.get("htf_poi", False),
         )
         if not geometry_ok(c):
             results.append(c)

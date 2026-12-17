@@ -37,7 +37,9 @@ def evaluate(ctx):
         price = lv["price"]
         color = lv.get("pair_color")
         if color == "bullish":
-            if not trend_allows(bias, "BUY"):
+            if bias == 0 or not trend_allows(bias, "BUY"):
+                continue
+            if not ctx.get("htf_poi", False):
                 continue
             if bar.close < (bar.high + bar.low) / 2:
                 continue
@@ -69,7 +71,9 @@ def evaluate(ctx):
                     set_rejection(c, "impulse_too_far")
                 results.append(c)
         elif color == "bearish":
-            if not trend_allows(bias, "SELL"):
+            if bias == 0 or not trend_allows(bias, "SELL"):
+                continue
+            if not ctx.get("htf_poi", False):
                 continue
             if bar.close > (bar.high + bar.low) / 2:
                 continue

@@ -75,7 +75,7 @@ BOUNDARY_CONFIRM_DELAY_MIN = 2
 # An unfilled entry limit is cancelled after the next M5 bar (5 minutes).
 ORDER_TTL_MIN = 5
 
-PATHS = ("path1_fresh_av", "path2_rejection", "path3_breakout", "path4_ocl")
+PATHS = ("path1_fresh_av", "path2_rejection", "path3_breakout", "path4_ocl", "path5_trendline", "path7_mss")
 
 
 class BotState:

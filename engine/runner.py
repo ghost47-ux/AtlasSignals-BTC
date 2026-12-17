@@ -16,7 +16,7 @@ from perception.m1_adapter import (
     bar_close_ts,
 )
 from levelkit.helpers import higher_timeframes
-from strategies import path1_fresh_av, path2_rejection, path3_breakout, path4_ocl
+from strategies import path1_fresh_av, path2_rejection, path3_breakout, path4_ocl, path5_trendline, path7_mss
 from execution.simulator import simulate_trade
 
 
@@ -129,6 +129,29 @@ def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minute
                     else:
                         htf_bias = 0
 
+            # H1 market-structure bias (swing highs/lows).
+            structure_bias = 0
+            if "H1" in all_data:
+                h1_rows = all_data["H1"]["rows"]
+                h1_close = close_ts_by_tf.get("H1", [])
+                hi1 = bisect.bisect_right(h1_close, now) - 1
+                if hi1 >= 20:
+                    start = max(2, hi1 - 30)
+                    highs = []
+                    lows = []
+                    for j in range(start, hi1 - 1):
+                        if j + 2 > hi1:
+                            break
+                        if h1_rows[j].high >= h1_rows[j-1].high and h1_rows[j].high >= h1_rows[j-2].high and h1_rows[j].high >= h1_rows[j+1].high and h1_rows[j].high >= h1_rows[j+2].high:
+                            highs.append(h1_rows[j].high)
+                        if h1_rows[j].low <= h1_rows[j-1].low and h1_rows[j].low <= h1_rows[j-2].low and h1_rows[j].low <= h1_rows[j+1].low and h1_rows[j].low <= h1_rows[j+2].low:
+                            lows.append(h1_rows[j].low)
+                    if len(highs) >= 2 and len(lows) >= 2:
+                        if highs[-1] > highs[-2] and lows[-1] > lows[-2]:
+                            structure_bias = 1
+                        elif highs[-1] < highs[-2] and lows[-1] < lows[-2]:
+                            structure_bias = -1
+
             all_known = list(known_this)
             all_live = list(live_this)
             for h in higher:
@@ -159,6 +182,15 @@ def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minute
             if atr_i is None:
                 continue
 
+            higher_live = [lv for h in higher for lv in live_higher[h]]
+            # HTF POI: decision price within 1 ATR of a higher-timeframe level.
+            htf_poi = False
+            if atr_i and atr_i > 0 and higher_live:
+                try:
+                    dist = min(abs(rows[i].close - lv["price"]) for lv in higher_live)
+                    htf_poi = dist <= 1.0 * atr_i
+                except Exception:
+                    htf_poi = False
             ctx = {
                 "tf": tf,
                 "rows": rows,
@@ -166,7 +198,8 @@ def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minute
                 "now": now,
                 "atr": atr_i,
                 "levels_this_tf": live_this,
-                "higher_levels": [lv for h in higher for lv in live_higher[h]],
+                "higher_levels": higher_live,
+                "htf_poi": htf_poi,
                 "all_levels": all_known,
                 "all_levels_sorted": known_price_sorted,
                 "all_prices_sorted": known_price_values,
@@ -174,6 +207,7 @@ def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minute
                 "exec_rows": exec_rows,
                 "exec_entry_idx": exec_entry_idx,
                 "htf_bias": htf_bias,
+                "structure_bias": structure_bias,
                 "momentum": i in notable_idx,
             }
 
@@ -183,6 +217,8 @@ def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minute
                 cands.extend(path2_rejection.evaluate(ctx))
                 cands.extend(path3_breakout.evaluate(ctx))
                 cands.extend(path4_ocl.evaluate(ctx))
+                cands.extend(path5_trendline.evaluate(ctx))
+                cands.extend(path7_mss.evaluate(ctx))
             for c in cands:
                 c["tf"] = tf
             all_candidates.extend(cands)

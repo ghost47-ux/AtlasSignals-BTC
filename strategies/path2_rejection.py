@@ -6,7 +6,7 @@ a plain touch. OCL (open-close level) pullback holds are kept as continuation.
 """
 
 from perception.m1_adapter import level_live
-from strategies.common import candidate, geometry_ok, set_rejection, trend_allows, range_ok
+from strategies.common import candidate, geometry_ok, set_rejection, trend_allows, structure_allows, range_ok
 from levelkit.helpers import nearest_above_price, nearest_below_price
 
 
@@ -17,11 +17,11 @@ def _sweep_reclaim(bar, level_price, direction):
     if direction == "BUY":
         if bar.low < level_price and bar.close > level_price:
             lower_wick = min(bar.open, bar.close) - bar.low
-            return lower_wick >= 0.35 * rng
+            return lower_wick >= 0.4 * rng
     else:
         if bar.high > level_price and bar.close < level_price:
             upper_wick = bar.high - max(bar.open, bar.close)
-            return upper_wick >= 0.35 * rng
+            return upper_wick >= 0.4 * rng
     return False
 
 
@@ -50,11 +50,11 @@ def evaluate(ctx):
         # Liquidity sweep of an A resistance -> SELL reversal.
         if lv["kind"] in ("A", "Aw") and lv["side"] in ("resistance", "wick_resistance"):
             if _sweep_reclaim(bar, price, "SELL"):
-                if not trend_allows(bias, "SELL"):
+                if bias != -1 or not trend_allows(bias, "SELL"):
                     continue
-                sl = price + 0.1 * atr
+                sl = price + 1.0 * atr
                 tp_lvl = nearest_below_price(ctx["all_prices_sorted"], price - 2.0 * atr)
-                tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open - target_mult * atr
+                tp = tp_lvl if tp_lvl is not None else price - target_mult * atr
                 c = candidate(
                     "path2_rejection",
                     tf,
@@ -71,7 +71,10 @@ def evaluate(ctx):
                     "Liquidity sweep and reclaim at A resistance.",
                     structure_price=price,
                     htf_bias=bias,
+                    structure_bias=ctx.get("structure_bias", 0),
                     momentum=ctx.get("momentum", False),
+                    htf_poi=ctx.get("htf_poi", False),
+                    entry_price=price,
                 )
                 if not geometry_ok(c):
                     results.append(c)
@@ -83,11 +86,11 @@ def evaluate(ctx):
         # Liquidity sweep of a V support -> BUY reversal.
         elif lv["kind"] in ("V", "Vw") and lv["side"] in ("support", "wick_support"):
             if _sweep_reclaim(bar, price, "BUY"):
-                if not trend_allows(bias, "BUY"):
+                if bias != 1 or not trend_allows(bias, "BUY"):
                     continue
-                sl = price - 0.1 * atr
+                sl = price - 1.0 * atr
                 tp_lvl = nearest_above_price(ctx["all_prices_sorted"], price + 2.0 * atr)
-                tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open + target_mult * atr
+                tp = tp_lvl if tp_lvl is not None else price + target_mult * atr
                 c = candidate(
                     "path2_rejection",
                     tf,
@@ -104,7 +107,10 @@ def evaluate(ctx):
                     "Liquidity sweep and reclaim at V support.",
                     structure_price=price,
                     htf_bias=bias,
+                    structure_bias=ctx.get("structure_bias", 0),
                     momentum=ctx.get("momentum", False),
+                    htf_poi=ctx.get("htf_poi", False),
+                    entry_price=price,
                 )
                 if not geometry_ok(c):
                     results.append(c)
@@ -113,74 +119,5 @@ def evaluate(ctx):
                         set_rejection(c, "level_too_far")
                     results.append(c)
 
-        # OCL pullback hold (bullish OCL as support).
-        elif lv["layer"] == "ocl":
-            pair_color = lv.get("pair_color")
-            if pair_color == "bullish" and bar.low <= price and min(bar.open, bar.close) > price and bar.close > price:
-                if not trend_allows(bias, "BUY"):
-                    continue
-                if bar.close < (bar.high + bar.low) / 2:
-                    continue
-                if prev_close > price + 0.4 * atr:
-                    sl = price - 0.1 * atr
-                    tp_lvl = nearest_above_price(ctx["all_prices_sorted"], price + 2.0 * atr)
-                    tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open + target_mult * atr
-                    c = candidate(
-                        "path2_rejection",
-                        tf,
-                        "BUY",
-                        i,
-                        now,
-                        exec_rows,
-                        [lv["uid"]],
-                        "immediate",
-                        entry_idx,
-                        sl,
-                        tp,
-                        atr,
-                        "Bullish OCL pullback hold.",
-                        structure_price=price,
-                        htf_bias=bias,
-                        momentum=ctx.get("momentum", False),
-                    )
-                    if not geometry_ok(c):
-                        results.append(c)
-                    else:
-                        if abs(c["entry_price"] - price) > 2.0 * atr:
-                            set_rejection(c, "level_too_far")
-                        results.append(c)
-            if pair_color == "bearish" and bar.high >= price and max(bar.open, bar.close) < price and bar.close < price:
-                if not trend_allows(bias, "SELL"):
-                    continue
-                if bar.close > (bar.high + bar.low) / 2:
-                    continue
-                if prev_close < price - 0.4 * atr:
-                    sl = price + 0.1 * atr
-                    tp_lvl = nearest_below_price(ctx["all_prices_sorted"], price - 2.0 * atr)
-                    tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open - target_mult * atr
-                    c = candidate(
-                        "path2_rejection",
-                        tf,
-                        "SELL",
-                        i,
-                        now,
-                        exec_rows,
-                        [lv["uid"]],
-                        "immediate",
-                        entry_idx,
-                        sl,
-                        tp,
-                        atr,
-                        "Bearish OCL pullback hold.",
-                        structure_price=price,
-                        htf_bias=bias,
-                        momentum=ctx.get("momentum", False),
-                    )
-                    if not geometry_ok(c):
-                        results.append(c)
-                    else:
-                        if abs(c["entry_price"] - price) > 2.0 * atr:
-                            set_rejection(c, "level_too_far")
-                        results.append(c)
-
     return results
+

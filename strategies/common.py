@@ -19,9 +19,13 @@ def candidate(
     reasoning,
     structure_price=None,
     htf_bias=0,
+    structure_bias=0,
     momentum=False,
+    htf_poi=False,
+    entry_price=None,
 ):
-    entry_price = rows[entry_idx].open
+    if entry_price is None:
+        entry_price = rows[entry_idx].open
     bar = rows[entry_idx]
     body = abs(bar.close - bar.open)
     if direction == "BUY":
@@ -50,6 +54,12 @@ def candidate(
         score += 15.0
     elif path == "path2_rejection":
         score += 8.0
+    elif path == "path5_trendline":
+        score += 25.0
+    elif path == "path6_asia":
+        score += 20.0
+    elif path == "path7_mss":
+        score += 15.0
     else:
         score += 3.0
     # Momentum is recorded for research only. It does not affect confidence
@@ -60,11 +70,26 @@ def candidate(
         score += 8.0
     else:
         score += 2.0
-    # HTF bias alignment.
+    # HTF bias alignment (H4 trend).
     if htf_bias != 0 and ((direction == "BUY" and htf_bias == 1) or (direction == "SELL" and htf_bias == -1)):
         score += 10.0
     elif htf_bias == 0:
         score += 5.0
+    # H1 market structure alignment.
+    if structure_bias != 0 and ((direction == "BUY" and structure_bias == 1) or (direction == "SELL" and structure_bias == -1)):
+        score += 4.0
+    # HTF POI confluence: decision price sits on a higher-timeframe level.
+    if htf_poi:
+        score += 4.0
+    # QT session: London/NY active hours are higher quality.
+    try:
+        _h = decision_ts.hour if hasattr(decision_ts, "hour") else int(str(decision_ts)[11:13])
+    except Exception:
+        _h = -1
+    if 12 <= _h <= 16:
+        score += 4.0
+    elif 7 <= _h <= 20:
+        score += 2.0
     # Body strength.
     if atr and atr > 0:
         score += min(8.0, (body / atr) * 8.0)
@@ -126,12 +151,13 @@ def geometry_ok(c, min_rr=1.2, max_chase_atr=2.0):
     if c["rr"] < min_rr:
         c["rejection_reason"] = f"low_rr_{c['rr']:.2f}"
         return False
-    if c.get("body_atr", 0) < 0.25:
+    _min_body = 0.1 if c.get("path") == "path5_trendline" else 0.25
+    if c.get("body_atr", 0) < _min_body:
         c["rejection_reason"] = "weak_body"
         return False
     if c.get("structure_price") is not None:
         chase = abs(c["entry_price"] - c["structure_price"]) / c_atr
-        if chase > 1.5 or chase < 0.05:
+        if chase > 1.5:
             c["rejection_reason"] = f"chase_{chase:.2f}atrr"
             return False
     return True
@@ -143,6 +169,20 @@ def set_rejection(c, reason):
 
 
 def trend_allows(bias, direction):
+    if bias == 0:
+        return True
+    if direction == "BUY":
+        return bias == 1
+    return bias == -1
+
+
+def structure_allows(bias, direction):
+    """Hard filter on H1 market-structure bias.
+
+    Neutral (0) stays allowed so we do not over-filter, but an opposed
+    structure bias blocks the trade: a fresh setup must not fight the
+    higher-timeframe swing structure.
+    """
     if bias == 0:
         return True
     if direction == "BUY":
