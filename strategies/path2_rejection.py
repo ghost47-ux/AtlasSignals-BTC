@@ -21,7 +21,7 @@ def evaluate(ctx):
     entry_idx = ctx["exec_entry_idx"]
     bias = ctx.get("htf_bias", 0)
     target_mult = 1.5
-    if entry_idx is None or entry_idx >= len(exec_rows) - 1:
+    if entry_idx is None or entry_idx < 0 or entry_idx >= len(exec_rows):
         return results
     if not range_ok(rows[i], atr):
         return results

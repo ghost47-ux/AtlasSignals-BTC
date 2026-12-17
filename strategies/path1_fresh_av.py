@@ -24,7 +24,7 @@ def evaluate(ctx):
             continue
         if lv["created_idx"] != i:
             continue
-        if entry_idx is None or entry_idx >= len(exec_rows) - 1:
+        if entry_idx is None or entry_idx < 0 or entry_idx >= len(exec_rows):
             continue
         if not trend_allows(bias, "SELL"):
             continue
@@ -72,7 +72,7 @@ def evaluate(ctx):
             continue
         if lv["created_idx"] != i:
             continue
-        if entry_idx is None or entry_idx >= len(exec_rows) - 1:
+        if entry_idx is None or entry_idx < 0 or entry_idx >= len(exec_rows):
             continue
         if not trend_allows(bias, "BUY"):
             continue

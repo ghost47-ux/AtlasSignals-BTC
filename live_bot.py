@@ -18,9 +18,12 @@ Only approved setups that pass every rule are emitted:
   • minimum rr 1.2 (already enforced by the strategy geometry gate)
 
 A 15-minute cycle evaluates the newest fully confirmable decision boundary.
-The local engine confirms every setup with the M5 entry candle that closes five
-minutes after the decision boundary, so the newest boundary with closed data is
-used. Each cycle emits at most one setup: the best approved candidate for that
+The local engine confirms every setup with the M5 entry candle that starts at
+the decision boundary and closes five minutes later, so the newest boundary
+with a closed confirmation candle is boundary - 5 min at a tick on
+boundary + 5 min. Schedule the cron at :06/:21/:36/:51 UTC (every 15 minutes,
+6 minutes after each boundary) so the just-closed candle is already published.
+Each cycle emits at most one setup: the best approved candidate for that
 boundary (highest confidence, then highest rr).
 
 SIGNAL OUTPUT
@@ -66,11 +69,12 @@ MIN_CONFIDENCE = 75
 COST_POINTS = 5.0
 CONTEXT_DAYS = 3
 
-# Number of minutes after a 15-minute boundary before the local engine has all
-# the closed M5 bars it reads for that boundary. The entry candle (M5 bar that
-# starts at the boundary) closes at boundary + 5 min, and the strategy gate
-# needs the following M5 bar, which closes at boundary + 10 min.
-BOUNDARY_CONFIRM_DELAY_MIN = 10
+# Number of minutes after a 15-minute boundary before the local engine has the
+# closed M5 candle it reads for that boundary. The entry/confirmation candle
+# (M5 bar that starts at the boundary) closes at boundary + 5 min. The engine
+# no longer needs the following M5 bar, so boundary + 5 min is the earliest
+# time a setup for that boundary can be confirmed.
+BOUNDARY_CONFIRM_DELAY_MIN = 5
 
 PATHS = ("path1_fresh_av", "path2_rejection", "path3_breakout", "path4_ocl")
 
@@ -221,7 +225,7 @@ def _parse_ts(value) -> datetime:
 
 
 def _latest_evaluable_boundary(now: Optional[datetime] = None) -> datetime:
-    """Newest 15-minute boundary whose M5 confirmation bars are closed."""
+    """Newest 15-minute boundary whose M5 confirmation candle is closed."""
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(minutes=BOUNDARY_CONFIRM_DELAY_MIN)
     epoch = cutoff.replace(hour=0, minute=0, second=0, microsecond=0)

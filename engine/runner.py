@@ -158,8 +158,6 @@ def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minute
                 continue
             if atr_i is None:
                 continue
-            if i + 1 >= len(rows):
-                continue
 
             ctx = {
                 "tf": tf,
