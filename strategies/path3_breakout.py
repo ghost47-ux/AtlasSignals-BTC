@@ -1,6 +1,12 @@
-"""Path 3: breakout and retest continuation."""
+"""Path 3: breakout and SBR/RBS retest continuation.
 
-from perception.m1_adapter import body_contains, level_live
+A level broken by a body close flips its role (SBR: support->resistance,
+RBS: resistance->support). The retest from the new side that rejects gives a
+continuation entry in the breakout direction. Direct body breaks are also
+recorded when they close with momentum.
+"""
+
+from perception.m1_adapter import body_contains
 from strategies.common import candidate, geometry_ok, set_rejection, trend_allows, range_ok
 from levelkit.helpers import nearest_above_price, nearest_below_price
 
@@ -12,7 +18,6 @@ def evaluate(ctx):
     i = ctx["i"]
     now = ctx["now"]
     atr = ctx["atr"]
-    all_levels = ctx["all_levels"]
     broken = ctx["broken_levels"]
     exec_rows = ctx["exec_rows"]
     entry_idx = ctx["exec_entry_idx"]
@@ -23,94 +28,102 @@ def evaluate(ctx):
     if not range_ok(rows[i], atr):
         return results
 
+    bar = rows[i]
+
     # Body breaks of live levels.
     for lv in ctx["levels_this_tf"]:
         price = lv["price"]
-        bar = rows[i]
         if not body_contains(bar, price):
             continue
         if lv["kind"] == "A" and lv["side"] == "resistance":
-            # Bullish breakout if close above level.
             if not trend_allows(bias, "BUY"):
                 continue
-            if bar.close > price + 0.4 * atr:
-                sl = price - 0.1 * atr
-                tp_lvl = nearest_above_price(ctx["all_prices_sorted"], price + 2.0 * atr)
-                tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open + target_mult * atr
-                c = candidate(
-                    "path3_breakout",
-                    tf,
-                    "BUY",
-                    i,
-                    now,
-                    exec_rows,
-                    [lv["uid"]],
-                    "immediate",
-                    entry_idx,
-                    sl,
-                    tp,
-                    atr,
-                    "Bullish body break of A resistance.",
-                    structure_price=price,
-                htf_bias=ctx.get("htf_bias", 0),
+            if not (bar.close > price + 0.4 * atr):
+                continue
+            if bar.close < (bar.high + bar.low) / 2:
+                continue
+            sl = price - 0.1 * atr
+            tp_lvl = nearest_above_price(ctx["all_prices_sorted"], price + 2.0 * atr)
+            tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open + target_mult * atr
+            c = candidate(
+                "path3_breakout",
+                tf,
+                "BUY",
+                i,
+                now,
+                exec_rows,
+                [lv["uid"]],
+                "breakout",
+                entry_idx,
+                sl,
+                tp,
+                atr,
+                "Bullish body break of A resistance.",
+                structure_price=price,
+                htf_bias=bias,
                 momentum=ctx.get("momentum", False),
-                )
-                if not geometry_ok(c):
-                    results.append(c)
+            )
+            if not geometry_ok(c):
+                results.append(c)
+            else:
+                if abs(c["entry_price"] - price) > 2.5 * atr:
+                    set_rejection(c, "chase_break")
                 else:
-                    if abs(c["entry_price"] - price) > 2.5 * atr:
-                        set_rejection(c, "chase_break")
-                    else:
-                        broken.append({"uid": lv["uid"], "tf": tf, "kind": "A", "price": price, "break_idx": i, "direction": "bullish"})
-                    results.append(c)
+                    broken.append({"uid": lv["uid"], "tf": tf, "kind": "A", "price": price, "break_idx": i, "direction": "bullish"})
+                results.append(c)
         elif lv["kind"] == "V" and lv["side"] == "support":
             if not trend_allows(bias, "SELL"):
                 continue
-            if bar.close < price - 0.4 * atr:
-                sl = price + 0.1 * atr
-                tp_lvl = nearest_below_price(ctx["all_prices_sorted"], price - 2.0 * atr)
-                tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open - target_mult * atr
-                c = candidate(
-                    "path3_breakout",
-                    tf,
-                    "SELL",
-                    i,
-                    now,
-                    exec_rows,
-                    [lv["uid"]],
-                    "immediate",
-                    entry_idx,
-                    sl,
-                    tp,
-                    atr,
-                    "Bearish body break of V support.",
-                    structure_price=price,
-                htf_bias=ctx.get("htf_bias", 0),
+            if not (bar.close < price - 0.4 * atr):
+                continue
+            if bar.close > (bar.high + bar.low) / 2:
+                continue
+            sl = price + 0.1 * atr
+            tp_lvl = nearest_below_price(ctx["all_prices_sorted"], price - 2.0 * atr)
+            tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open - target_mult * atr
+            c = candidate(
+                "path3_breakout",
+                tf,
+                "SELL",
+                i,
+                now,
+                exec_rows,
+                [lv["uid"]],
+                "breakout",
+                entry_idx,
+                sl,
+                tp,
+                atr,
+                "Bearish body break of V support.",
+                structure_price=price,
+                htf_bias=bias,
                 momentum=ctx.get("momentum", False),
-                )
-                if not geometry_ok(c):
-                    results.append(c)
+            )
+            if not geometry_ok(c):
+                results.append(c)
+            else:
+                if abs(c["entry_price"] - price) > 2.5 * atr:
+                    set_rejection(c, "chase_break")
                 else:
-                    if abs(c["entry_price"] - price) > 2.5 * atr:
-                        set_rejection(c, "chase_break")
-                    else:
-                        broken.append({"uid": lv["uid"], "tf": tf, "kind": "V", "price": price, "break_idx": i, "direction": "bearish"})
-                    results.append(c)
+                    broken.append({"uid": lv["uid"], "tf": tf, "kind": "V", "price": price, "break_idx": i, "direction": "bearish"})
+                results.append(c)
 
-    # Retests of broken levels.
+    # Retests of broken levels (SBR/RBS).
     for bk in broken:
         if bk["tf"] != tf:
             continue
         if i - bk["break_idx"] < 2:
             continue
         price = bk["price"]
-        bar = rows[i]
         if bk["direction"] == "bullish":
             # Pullback to old A from above; body holds above.
             if bar.low <= price + 0.4 * atr and bar.low >= price - 0.4 * atr and bar.close > price + 0.4 * atr:
                 if not trend_allows(bias, "BUY"):
                     continue
                 if i > 0 and rows[i - 1].close > price + 0.4 * atr:
+                    # rejection: close in upper half
+                    if bar.close < (bar.high + bar.low) / 2:
+                        continue
                     sl = price - 0.1 * atr
                     tp_lvl = nearest_above_price(ctx["all_prices_sorted"], max(price, bar.close) + 2.0 * atr)
                     tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open + target_mult * atr
@@ -127,10 +140,10 @@ def evaluate(ctx):
                         sl,
                         tp,
                         atr,
-                        "Retest of broken A resistance as support.",
+                        "Retest of broken A resistance as support (RBS).",
                         structure_price=price,
-                htf_bias=ctx.get("htf_bias", 0),
-                momentum=ctx.get("momentum", False),
+                        htf_bias=bias,
+                        momentum=ctx.get("momentum", False),
                     )
                     if not geometry_ok(c):
                         results.append(c)
@@ -143,6 +156,8 @@ def evaluate(ctx):
                 if not trend_allows(bias, "SELL"):
                     continue
                 if i > 0 and rows[i - 1].close < price - 0.4 * atr:
+                    if bar.close > (bar.high + bar.low) / 2:
+                        continue
                     sl = price + 0.1 * atr
                     tp_lvl = nearest_below_price(ctx["all_prices_sorted"], min(price, bar.close) - 2.0 * atr)
                     tp = tp_lvl if tp_lvl is not None else exec_rows[entry_idx].open - target_mult * atr
@@ -159,10 +174,10 @@ def evaluate(ctx):
                         sl,
                         tp,
                         atr,
-                        "Retest of broken V support as resistance.",
+                        "Retest of broken V support as resistance (SBR).",
                         structure_price=price,
-                htf_bias=ctx.get("htf_bias", 0),
-                momentum=ctx.get("momentum", False),
+                        htf_bias=bias,
+                        momentum=ctx.get("momentum", False),
                     )
                     if not geometry_ok(c):
                         results.append(c)

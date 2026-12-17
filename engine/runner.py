@@ -216,9 +216,8 @@ def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minute
         t_trade = time.perf_counter()
         exec_rows = all_data.get("M5", {}).get("rows", rows)
         for sig in tf_signals:
-            # Honest post-confirmation execution: reject stale setups and model
-            # a limit order after the confirmation bar closes. With live=True,
-            # return a pending limit plan because future bars are unknown.
+            # Honest execution: place the order on the bar after the decision
+            # boundary. With live=True, return a pending plan (no future bars).
             trade = simulate_trade(sig, exec_rows, cost_points=cost_points, live=live)
             if trade is not None:
                 sig["trade"] = trade

@@ -1,4 +1,9 @@
-"""Path 4: OCL impulse and continuation."""
+"""Path 4: OCL (open-close level) impulse and continuation.
+
+OCL is a same-colour candle pair where the first close becomes a level. A
+fresh OCL in the trend direction is an impulse; a pullback that holds the OCL
+is a continuation entry.
+"""
 
 from perception.m1_adapter import level_live
 from strategies.common import candidate, geometry_ok, set_rejection, trend_allows, range_ok
@@ -12,7 +17,6 @@ def evaluate(ctx):
     i = ctx["i"]
     now = ctx["now"]
     atr = ctx["atr"]
-    all_levels = ctx["all_levels"]
     exec_rows = ctx["exec_rows"]
     entry_idx = ctx["exec_entry_idx"]
     bias = ctx.get("htf_bias", 0)
@@ -21,6 +25,8 @@ def evaluate(ctx):
         return results
     if not range_ok(rows[i], atr):
         return results
+
+    bar = rows[i]
 
     # New OCL impulse continuation.
     for lv in ctx["levels_this_tf"]:
@@ -32,6 +38,8 @@ def evaluate(ctx):
         color = lv.get("pair_color")
         if color == "bullish":
             if not trend_allows(bias, "BUY"):
+                continue
+            if bar.close < (bar.high + bar.low) / 2:
                 continue
             sl = price - 0.1 * atr
             tp_lvl = nearest_above_price(ctx["all_prices_sorted"], price + 2.0 * atr)
@@ -51,7 +59,7 @@ def evaluate(ctx):
                 atr,
                 "Bullish OCL impulse continuation.",
                 structure_price=price,
-                htf_bias=ctx.get("htf_bias", 0),
+                htf_bias=bias,
                 momentum=ctx.get("momentum", False),
             )
             if not geometry_ok(c):
@@ -62,6 +70,8 @@ def evaluate(ctx):
                 results.append(c)
         elif color == "bearish":
             if not trend_allows(bias, "SELL"):
+                continue
+            if bar.close > (bar.high + bar.low) / 2:
                 continue
             sl = price + 0.1 * atr
             tp_lvl = nearest_below_price(ctx["all_prices_sorted"], price - 2.0 * atr)
@@ -81,7 +91,7 @@ def evaluate(ctx):
                 atr,
                 "Bearish OCL impulse continuation.",
                 structure_price=price,
-                htf_bias=ctx.get("htf_bias", 0),
+                htf_bias=bias,
                 momentum=ctx.get("momentum", False),
             )
             if not geometry_ok(c):
@@ -91,13 +101,12 @@ def evaluate(ctx):
                     set_rejection(c, "impulse_too_far")
                 results.append(c)
 
-    # OCL pullback continuation (level may be live or expired).
+    # OCL pullback continuation.
     for lv in ctx["levels_this_tf"]:
         if lv["layer"] != "ocl":
             continue
         price = lv["price"]
         color = lv.get("pair_color")
-        bar = rows[i]
         if color == "bullish":
             if not trend_allows(bias, "BUY"):
                 continue
@@ -123,8 +132,8 @@ def evaluate(ctx):
                         atr,
                         "Bullish OCL pullback continuation.",
                         structure_price=price,
-                htf_bias=ctx.get("htf_bias", 0),
-                momentum=ctx.get("momentum", False),
+                        htf_bias=bias,
+                        momentum=ctx.get("momentum", False),
                     )
                     if not geometry_ok(c):
                         results.append(c)
@@ -157,8 +166,8 @@ def evaluate(ctx):
                         atr,
                         "Bearish OCL pullback continuation.",
                         structure_price=price,
-                htf_bias=ctx.get("htf_bias", 0),
-                momentum=ctx.get("momentum", False),
+                        htf_bias=bias,
+                        momentum=ctx.get("momentum", False),
                     )
                     if not geometry_ok(c):
                         results.append(c)

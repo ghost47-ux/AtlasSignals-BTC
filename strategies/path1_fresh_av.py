@@ -1,8 +1,25 @@
-"""Path 1: fresh A/V reversal opportunities."""
+"""Path 1: fresh A/V reversal at a newly created level.
+
+A (resistance) is created on a bullish->bearish transition; V (support) on a
+bearish->bullish transition. The level price is the exact body join. Entry is
+taken on the following bar only when the transition bar rejects price (close in
+the rejection half) and the higher-timeframe bias allows the direction.
+"""
 
 from perception.m1_adapter import atr_at
 from strategies.common import candidate, geometry_ok, set_rejection, trend_allows, range_ok
 from levelkit.helpers import nearest_above_price, nearest_below_price
+
+
+def _rejection_ok(bar, direction):
+    rng = bar.high - bar.low
+    if rng <= 0:
+        return False
+    if direction == "SELL":
+        # close in the lower half of the bar = bearish rejection at resistance
+        return bar.close <= (bar.high + bar.low) / 2
+    # BUY: close in the upper half = bullish rejection at support
+    return bar.close >= (bar.high + bar.low) / 2
 
 
 def evaluate(ctx):
@@ -12,29 +29,28 @@ def evaluate(ctx):
     i = ctx["i"]
     now = ctx["now"]
     atr = ctx["atr"]
-    all_levels = ctx["all_levels"]
     exec_rows = ctx["exec_rows"]
     entry_idx = ctx["exec_entry_idx"]
     bias = ctx.get("htf_bias", 0)
     target_mult = 1.5
 
-    # A level created at this bar -> potential SELL reversal.
+    if entry_idx is None or entry_idx < 0 or entry_idx >= len(exec_rows):
+        return results
+    if not range_ok(rows[i], atr):
+        return results
+
+    # A level created at this bar -> SELL reversal at resistance.
     for lv in ctx["levels_this_tf"]:
         if lv["layer"] != "body" or lv["kind"] != "A":
             continue
         if lv["created_idx"] != i:
             continue
-        if entry_idx is None or entry_idx < 0 or entry_idx >= len(exec_rows):
-            continue
         if not trend_allows(bias, "SELL"):
             continue
-        if not range_ok(rows[i], atr):
+        if not _rejection_ok(rows[i], "SELL"):
             continue
         level_price = lv["price"]
-        second = lv["second_candle"]
-        wick_high = max(second["high"], lv["first_candle"]["high"])
         sl = level_price + 0.1 * atr
-        tp_level = None
         tp_level = nearest_below_price(ctx["all_prices_sorted"], level_price - 2.0 * atr)
         if tp_level is None:
             tp = exec_rows[entry_idx].open - target_mult * (sl - exec_rows[entry_idx].open)
@@ -53,36 +69,30 @@ def evaluate(ctx):
             sl,
             tp,
             atr,
-            "Fresh A resistance created by bullish-to-bearish transition.",
+            "Fresh A resistance created by bullish-to-bearish transition with rejection.",
             structure_price=level_price,
-                htf_bias=ctx.get("htf_bias", 0),
-                momentum=ctx.get("momentum", False),
+            htf_bias=bias,
+            momentum=ctx.get("momentum", False),
         )
         if not geometry_ok(c):
             results.append(c)
             continue
-        # Require the A level to be near entry.
         if abs(c["entry_price"] - level_price) > 2.0 * atr:
             set_rejection(c, "level_too_far")
         results.append(c)
 
-    # V level created at this bar -> potential BUY reversal.
+    # V level created at this bar -> BUY reversal at support.
     for lv in ctx["levels_this_tf"]:
         if lv["layer"] != "body" or lv["kind"] != "V":
             continue
         if lv["created_idx"] != i:
             continue
-        if entry_idx is None or entry_idx < 0 or entry_idx >= len(exec_rows):
-            continue
         if not trend_allows(bias, "BUY"):
             continue
-        if not range_ok(rows[i], atr):
+        if not _rejection_ok(rows[i], "BUY"):
             continue
         level_price = lv["price"]
-        second = lv["second_candle"]
-        wick_low = min(second["low"], lv["first_candle"]["low"])
         sl = level_price - 0.1 * atr
-        tp_level = None
         tp_level = nearest_above_price(ctx["all_prices_sorted"], level_price + 2.0 * atr)
         if tp_level is None:
             tp = exec_rows[entry_idx].open + target_mult * (exec_rows[entry_idx].open - sl)
@@ -101,10 +111,10 @@ def evaluate(ctx):
             sl,
             tp,
             atr,
-            "Fresh V support created by bearish-to-bullish transition.",
+            "Fresh V support created by bearish-to-bullish transition with rejection.",
             structure_price=level_price,
-                htf_bias=ctx.get("htf_bias", 0),
-                momentum=ctx.get("momentum", False),
+            htf_bias=bias,
+            momentum=ctx.get("momentum", False),
         )
         if not geometry_ok(c):
             results.append(c)

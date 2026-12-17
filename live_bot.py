@@ -17,16 +17,12 @@ Only approved setups that pass every rule are emitted:
   • at most 15 emitted setups per UTC day
   • minimum rr 1.2 (already enforced by the strategy geometry gate)
 
-A 15-minute cycle evaluates the newest fully confirmable decision boundary.
-The local engine confirms every setup with the M5 entry candle that starts at
-the decision boundary and closes five minutes later, so the newest boundary
-with a closed confirmation candle is boundary - 5 min at a tick on
-boundary + 5 min. Schedule the cron at :06/:21/:36/:51 UTC (every 15 minutes,
-6 minutes after each boundary) so the just-closed candle is already published.
-Each cycle emits at most one setup: the best approved candidate for that
-boundary (highest confidence, then highest rr). A setup is rejected as stale if
-the M5 confirmation bar already touched its SL or TP. The emitted order is a
-LIMIT at the boundary price with a 5-minute time-to-live.
+A 15-minute cycle evaluates the newest closed 15-minute boundary. There is no
+M5 confirmation gate and no stale check: the entry is taken on the next bar.
+Schedule the cron at :02/:17/:32/:47 UTC (every 15 minutes, two minutes after
+each boundary). Each cycle emits at most one setup: the best approved candidate
+for that boundary (highest confidence, then highest rr). The emitted order is a
+MARKET or LIMIT order with a 5-minute time-to-live.
 
 SIGNAL OUTPUT
 =============
@@ -71,12 +67,10 @@ MIN_CONFIDENCE = 75
 COST_POINTS = 5.0
 CONTEXT_DAYS = 3
 
-# Number of minutes after a 15-minute boundary before the local engine has the
-# closed M5 candle it reads for that boundary. The entry/confirmation candle
-# (M5 bar that starts at the boundary) closes at boundary + 5 min. The engine
-# no longer needs the following M5 bar, so boundary + 5 min is the earliest
-# time a setup for that boundary can be confirmed.
-BOUNDARY_CONFIRM_DELAY_MIN = 5
+# Minutes after a 15-minute boundary before the bar is published and safe to
+# read. There is no M5 confirmation gate: analysis runs on the closed 15-minute
+# bar at the boundary. Two minutes covers provider publish latency.
+BOUNDARY_CONFIRM_DELAY_MIN = 2
 
 # An unfilled entry limit is cancelled after the next M5 bar (5 minutes).
 ORDER_TTL_MIN = 5
@@ -230,7 +224,7 @@ def _parse_ts(value) -> datetime:
 
 
 def _latest_evaluable_boundary(now: Optional[datetime] = None) -> datetime:
-    """Newest 15-minute boundary whose M5 confirmation candle is closed."""
+    """Newest 15-minute boundary whose bar is closed and published."""
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(minutes=BOUNDARY_CONFIRM_DELAY_MIN)
     epoch = cutoff.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -330,11 +324,7 @@ def _build_signal(candidate: dict, all_data: dict) -> dict:
     rows = all_data[tf]["rows"]
     decision_idx = int(candidate["decision_idx"])
     decision_close = float(rows[decision_idx].close)
-
-    m5_rows = all_data.get("M5", {}).get("rows", rows)
-    entry_idx = int(candidate["entry_idx"])
-    confirmation_bar = m5_rows[entry_idx]
-    confirmation_close = float(confirmation_bar.close)
+    confirmation_close = decision_close
 
     direction = "LONG" if str(candidate["direction"]).upper() == "BUY" else "SHORT"
     confidence = int(round(float(candidate["confidence"])))
@@ -380,7 +370,7 @@ def _build_signal(candidate: dict, all_data: dict) -> dict:
         "order_type": order_type,
         "limit_price": float(candidate["entry_price"]) if order_type == "LIMIT" else None,
         "order_expiry_minutes": ORDER_TTL_MIN,
-        "confirmation_ts": confirmation_bar.ts.isoformat(),
+        "confirmation_ts": decision_ts.isoformat(),
         "confirmation_close": confirmation_close,
         "entry_type": entry_type,
         "position_size": 1.0,

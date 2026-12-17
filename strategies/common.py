@@ -104,9 +104,7 @@ def candidate(
 
 
 def geometry_ok(c, min_rr=1.2, max_chase_atr=2.0):
-    if c.get("entry_bar_confirms") is False:
-        c["rejection_reason"] = "no_m5_confirmation"
-        return False
+    # No M5 confirmation gate: a setup is approved from the decision bar alone.
     c_atr = c["atr"] if c["atr"] else 0.0
     if c_atr <= 0:
         c["rejection_reason"] = "no_atr"

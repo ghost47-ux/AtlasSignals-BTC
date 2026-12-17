@@ -9,12 +9,12 @@ BTC/USD 15-minute analysis service (Vercel FastAPI + cron-job.org).
   Requires header `x-cron-secret: <CRON_SECRET>`.
 - `GET /api/health` — service status, no data fetch and no analysis.
 
-Set cron-job.org to call `/api/analyze` at `:06/:21/:36/:51` UTC (every 15
-minutes, after the M5 confirmation candle closes) with the `x-cron-secret`
-header. The quota guard only fetches a timeframe after its bar has rolled, so
-a 1-minute cron does not multiply Twelve Data credits. If the scheduler runs
-every minute, add a retry at `:07/:22/:37/:52` or use `* * * * *`; the engine
-still only emits on 15-minute boundaries, after M5 confirmation.
+Set cron-job.org to call `/api/analyze` at `:02/:17/:32/:47` UTC (every 15
+minutes, two minutes after each 15-minute boundary) with the `x-cron-secret`
+header. There is no M5 confirmation gate: analysis runs on the closed 15-minute
+bar. The quota guard only fetches a timeframe after its bar has rolled, so a
+1-minute cron does not multiply Twelve Data credits. A retry at
+`:03/:18/:33/:48` is optional. The engine only emits on 15-minute boundaries.
 
 ## Data hydration
 
@@ -34,10 +34,9 @@ Every cycle emits at most one approved setup for the newest fully confirmable
 - at most 4 emitted setups per path per UTC day
 - at most 15 emitted setups per UTC day
 
-Each emitted setup is fresh at the M5 confirmation close. If the confirmation
-bar already touched SL or TP, the setup is stale and is not emitted. The entry
-is emitted as a `LIMIT` order at the boundary price with a 5-minute
-time-to-live (`order_expiry_minutes`). The output includes order type,
+Each emitted setup is taken on the bar after the decision boundary. The entry
+is emitted as a MARKET or LIMIT order with a 5-minute time-to-live
+(`order_expiry_minutes`). The output includes order type,
 `limit_price`, confidence, entry, stop loss, take profit, RR, setup path,
 timeframe and reasoning. The relay payload keeps the same canonical fields as
 before (`signal_id`, `symbol`, `direction`, `timeframe`, `entry`, `stop_loss`,
@@ -47,9 +46,8 @@ before (`signal_id`, `symbol`, `direction`, `timeframe`, `entry`, `stop_loss`,
 `confirmation_ts`, `confirmation_close`). The execution backend must honor
 `order_type: LIMIT` and use `entry` as the limit price.
 
-The backtest simulator is post-confirmation: it rejects stale setups, places a
-limit at the boundary price, and measures the trade only from the actual fill
-(never from the M5 confirmation bar).
+The backtest simulator places the order on the bar after the decision boundary
+and measures the trade only from the actual fill.
 
 ## Local check
 
