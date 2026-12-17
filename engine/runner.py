@@ -44,7 +44,7 @@ def _on_cadence(ts, minutes):
     return (ts.minute % minutes) == 0 and ts.hour * 60 + ts.minute >= 0
 
 
-def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minutes=15):
+def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minutes=15, live=False):
     started = time.perf_counter()
     timings = {}
 
@@ -216,7 +216,10 @@ def run(all_data, cost_points=5.0, verbose=False, context_days=3, cadence_minute
         t_trade = time.perf_counter()
         exec_rows = all_data.get("M5", {}).get("rows", rows)
         for sig in tf_signals:
-            trade = simulate_trade(sig, exec_rows, cost_points=cost_points)
+            # Honest post-confirmation execution: reject stale setups and model
+            # a limit order after the confirmation bar closes. With live=True,
+            # return a pending limit plan because future bars are unknown.
+            trade = simulate_trade(sig, exec_rows, cost_points=cost_points, live=live)
             if trade is not None:
                 sig["trade"] = trade
                 all_trades.append(sig)

@@ -71,6 +71,9 @@ def analyze(x_cron_secret: str = Header(default="")):
             result["signal"] = {
                 "direction": signal.get("direction"),
                 "order_type": signal.get("order_type", signal.get("execution_type")),
+                "limit_price": signal.get("limit_price"),
+                "order_expiry_minutes": signal.get("order_expiry_minutes"),
+                "confirmation_ts": signal.get("confirmation_ts"),
                 "entry_type": signal.get("entry_type"),
                 "confidence": signal.get("confidence"),
                 "setup": signal.get("setup_path", signal.get("setup_scenario")),

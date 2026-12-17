@@ -24,7 +24,9 @@ with a closed confirmation candle is boundary - 5 min at a tick on
 boundary + 5 min. Schedule the cron at :06/:21/:36/:51 UTC (every 15 minutes,
 6 minutes after each boundary) so the just-closed candle is already published.
 Each cycle emits at most one setup: the best approved candidate for that
-boundary (highest confidence, then highest rr).
+boundary (highest confidence, then highest rr). A setup is rejected as stale if
+the M5 confirmation bar already touched its SL or TP. The emitted order is a
+LIMIT at the boundary price with a 5-minute time-to-live.
 
 SIGNAL OUTPUT
 =============
@@ -75,6 +77,9 @@ CONTEXT_DAYS = 3
 # no longer needs the following M5 bar, so boundary + 5 min is the earliest
 # time a setup for that boundary can be confirmed.
 BOUNDARY_CONFIRM_DELAY_MIN = 5
+
+# An unfilled entry limit is cancelled after the next M5 bar (5 minutes).
+ORDER_TTL_MIN = 5
 
 PATHS = ("path1_fresh_av", "path2_rejection", "path3_breakout", "path4_ocl")
 
@@ -301,22 +306,23 @@ def _select_boundary_signal(signals: list, boundary: datetime) -> Optional[dict]
 
 # ─── SIGNAL DICT (old engine contract + new engine detail) ───────────────────
 
-def _order_type(candidate: dict, decision_close: float) -> str:
-    """Classify the order from entry vs the decision close (ATR-scaled band).
+def _order_type(candidate: dict, market_price: float) -> str:
+    """Classify the order from entry vs the current price (ATR-scaled band).
 
-    A quote at the live close is a MARKET order. A quote on the retrace side
-    of the close is a resting LIMIT; on the breakout side it is a STOP. The
-    ATR-scaled band is the old engine's "at the tape" tolerance.
+    ``market_price`` is the confirmation close, not the older decision close.
+    A quote at the live price is a MARKET order. A quote on the retrace side
+    is a resting LIMIT; on the breakout side it is a STOP. The ATR-scaled band
+    is the old engine's "at the tape" tolerance.
     """
     entry = float(candidate["entry_price"])
     direction = str(candidate["direction"]).upper()
     atr = float(candidate.get("atr") or 0.0)
     band = 0.02 * atr if atr > 0 else max(0.02, entry * 1e-5)
-    if abs(entry - decision_close) <= band:
+    if abs(entry - market_price) <= band:
         return "MARKET"
     if direction == "BUY":
-        return "LIMIT" if entry < decision_close else "STOP"
-    return "LIMIT" if entry > decision_close else "STOP"
+        return "LIMIT" if entry < market_price else "STOP"
+    return "LIMIT" if entry > market_price else "STOP"
 
 
 def _build_signal(candidate: dict, all_data: dict) -> dict:
@@ -325,10 +331,15 @@ def _build_signal(candidate: dict, all_data: dict) -> dict:
     decision_idx = int(candidate["decision_idx"])
     decision_close = float(rows[decision_idx].close)
 
+    m5_rows = all_data.get("M5", {}).get("rows", rows)
+    entry_idx = int(candidate["entry_idx"])
+    confirmation_bar = m5_rows[entry_idx]
+    confirmation_close = float(confirmation_bar.close)
+
     direction = "LONG" if str(candidate["direction"]).upper() == "BUY" else "SHORT"
     confidence = int(round(float(candidate["confidence"])))
     opportunity_score = round(confidence / 100.0, 4)
-    order_type = _order_type(candidate, decision_close)
+    order_type = _order_type(candidate, confirmation_close)
     entry_type = str(candidate.get("entry_type", ""))
 
     htf_bias = int(candidate.get("htf_bias", 0) or 0)
@@ -367,6 +378,10 @@ def _build_signal(candidate: dict, all_data: dict) -> dict:
         "execution_type": order_type,
         "exec_kind": order_type,
         "order_type": order_type,
+        "limit_price": float(candidate["entry_price"]) if order_type == "LIMIT" else None,
+        "order_expiry_minutes": ORDER_TTL_MIN,
+        "confirmation_ts": confirmation_bar.ts.isoformat(),
+        "confirmation_close": confirmation_close,
         "entry_type": entry_type,
         "position_size": 1.0,
         "tradeability": opportunity_score,
@@ -430,7 +445,7 @@ def _run_analysis_cycle_locked(trigger_15m: Optional[datetime] = None):
             bot_state.increment_errors()
             return None
 
-        result = run(all_data, cost_points=COST_POINTS, context_days=CONTEXT_DAYS)
+        result = run(all_data, cost_points=COST_POINTS, context_days=CONTEXT_DAYS, live=True)
         chosen = _select_boundary_signal(result["signals"], boundary)
         _LAST_BOUNDARY = boundary
 
